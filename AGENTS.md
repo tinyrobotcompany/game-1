@@ -17,7 +17,7 @@ Do not change these without a new ADR approved by Simon:
 - **Local only** for the first version: no Azure, no Bicep, no deployment (ADR-0003).
 - **Backend:** ASP.NET Core minimal API on .NET 10 in `backend/`, with clean-architecture layers (Domain, Application, Infrastructure, Api). Turns stream to the browser over Server-Sent Events (ADR-0001).
 - **Frontend:** Next.js with TypeScript in `frontend/`. Create it only with `npx create-next-app@latest frontend --yes`, and keep the generated structure as generated.
-- **State:** in memory only. One active run, with a size limit. The culprit is never sent to the browser before the accusation (ADR-0002, PRD NFR-04).
+- **State:** in memory only. One active run, with a size limit. The culprit is never sent to the browser before the accusation (ADR-0002, PRD NFR-04). The size limit bounds the images. The run itself, including its culprit and established facts, must never be evicted while the run is active. Test this by filling the image budget and checking that the run survives.
 - **Secrets:** API keys live in .NET user-secrets, read only by the backend. Never commit, log or print a key (ADR-0004, PRD NFR-03).
 - **AI:** Microsoft Agent Framework (.NET). Claude and OpenAI sit behind one model router; images come from OpenAI `gpt-image-2`, and prompts live in the prompt registry (ADR-0005).
 - **Fixed rules are code:** the culprit, the turn limit, the single accusation and the reveal live in the Domain layer. No model output can change them (ADR-0006, PRD NFR-05).
@@ -35,7 +35,7 @@ Do not change these without a new ADR approved by Simon:
 | `.github/workflows/`, `.github/scripts/` | CI, security audit, Codex Review, releases, the ruleset, and their tests |
 | `.changeset/` | Release notes, one per releasable PR |
 
-**Future, not yet created:** `backend/` (gate g1) and `frontend/` (gate g1). `scripts/test.sh` already runs their tests and coverage gate as soon as each folder exists. When you add `backend/`, also add C# to CodeQL in `.github/workflows/security-audit.yaml` and a `nuget` entry to `.github/dependabot.yml`. When you add `frontend/`, add an `npm` entry to Dependabot.
+**Future, not yet created:** `backend/` (gate g1) and `frontend/` (gate g1). As soon as each folder exists, `scripts/test.sh` runs its tests. For the backend, coverlet enforces the 80% gate, and `backend/` needs exactly one solution file, a `global.json` and `packages.lock.json` files. For the frontend, `create-next-app` alone is not enough: the PR that creates `frontend/` must also add Vitest as the official Next.js Vitest guide describes, with an 80% line threshold in `vitest.config.mts`. Without that threshold, the gate is missing. When you add `backend/`, also add C# to CodeQL in `.github/workflows/security-audit.yaml` and a `nuget` entry to `.github/dependabot.yml`. When you add `frontend/`, add an `npm` entry to Dependabot.
 
 ## Commands
 
