@@ -69,6 +69,15 @@ Simon has accepted these gaps while this project is a proof of concept. Every on
 - **No repository secrets** are set: no `OPENAI_API_KEY` and no `REPO_ADMIN_TOKEN`. So `Codex Review` fails on every PR, and the required-checks ruleset has **not** been applied, which leaves `main` unprotected. Do not treat a red `Codex Review` caused by the missing key as a finding about your change. Say in the report that it fails for this reason.
 - The README lists the known gaps in the inherited controls. Do not build on them without fixing them first.
 
+## Where the approved documents are out of date
+
+`docs/PRD.md` and `docs/adr/` are kept byte for byte as Simon approved them: the PRD at A2 on 2026-12-23, the ADRs at A3 on 2026-12-24. They were written before the repository existed, so a few statements are out of date. Until Simon approves revised documents, these facts apply:
+
+- The PRD **was approved** (A2), and the six ADRs exist and were approved (A3). The PRD header still says "Draft for review (A2)" and "Pending: five ADRs"; ignore that.
+- The repository **exists**: it is public, and CI runs on every PR. Where the PRD's non-goals, its open decision on the licence, ADR-0003 or ADR-0004 say there is no GitHub repository or that it stays private, the proof-of-concept exceptions above apply instead.
+
+**Open decision for Simon (security), not yet in the PRD:** NFR-01 and ADR-0001 let the backend listen on the home network so a phone can play. The API has no sign-in, though, so any device on that network could start runs and spend the paid Claude and OpenAI credits. The proposal: listen on loopback by default, allow the home network only by explicit opt-in, and add a per-session token and a strict CORS origin. Until Simon decides, any backend change that listens beyond loopback must stop and ask him.
+
 ## Return report
 
 End every piece of work with this report:
