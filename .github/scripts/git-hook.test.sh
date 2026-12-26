@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Proves the pre-commit hook validates the staged snapshot through scripts/test.sh:
+# an unstaged fix cannot mask a broken staged file, a suite with zero tests fails, backend coverage below 80%,
+# backend test projects with zero tests and stale NuGet lock files fail, dotnet runs
+# inside backend/ (global.json), and the hook is active in a linked worktree.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+fail() { echo "FAIL: $1" >&2; exit 1; }
+
+fixture() {
+  local dir
+  dir="$(mktemp -d "$ROOT/.artifacts/tmp/hook.XXXXXX")"
+  mkdir -p "$dir/.githooks" "$dir/scripts" "$dir/.github/scripts"
+  cp "$ROOT/.githooks/pre-commit" "$dir/.githooks/pre-commit"
+  cp "$ROOT/scripts/test.sh" "$ROOT/scripts/setup-hooks.sh" "$dir/scripts/"
+  printf '.artifacts/\n.worktrees/\n' > "$dir/.gitignore"
+  cat > "$dir/.github/scripts/ok.test.mjs" <<'JS'
+import test from 'node:test';
+test('ok', () => {});
+JS
+  git -C "$dir" init -q -b main
+  git -C "$dir" config user.name test
+  git -C "$dir" config user.email test@example.com
+  git -C "$dir" config commit.gpgsign false
+  (cd "$dir" && sh scripts/setup-hooks.sh >/dev/null)
+  git -C "$dir" add .
+  git -C "$dir" commit -q -m init 2>/dev/null || fail "clean fixture should commit"
+  echo "$dir"
+}
+
+commit() { git -C "$1" commit -q -m "$2" >/dev/null 2>&1; }
+
+repo="$(fixture)"
+
+[[ "$(git -C "$repo" config core.hooksPath)" == ".githooks" ]] || fail "setup-hooks must set core.hooksPath"
+(cd "$repo" && sh scripts/setup-hooks.sh >/dev/null) || fail "setup-hooks must be safe to repeat"
+
+# A repository test file that defines no test makes the suite discover zero tests, which must fail.
+printf "// no tests here\n" > "$repo/.github/scripts/ok.test.mjs"
+git -C "$repo" add .github/scripts/ok.test.mjs
+if commit "$repo" zero-tests; then fail "a suite that discovers zero tests must fail"; fi
+git -C "$repo" checkout -q HEAD -- .github/scripts/ok.test.mjs
+
+# Direct runs keep logs in .artifacts/tmp; a failing run after a passing one must still fail (regression).
+(cd "$repo" && sh scripts/test.sh >/dev/null 2>&1) || fail "a green direct run should pass"
+printf "import test from 'node:test';\ntest('broken', () => { throw new Error('direct'); });\n" > "$repo/.github/scripts/d.test.mjs"
+if (cd "$repo" && sh scripts/test.sh >/dev/null 2>&1); then fail "a failing direct run after a passing one must fail"; fi
+rm "$repo/.github/scripts/d.test.mjs"
+
+# A broken staged test with an unstaged correction must still fail.
+printf "import test from 'node:test';\ntest('broken', () => { throw new Error('staged bug'); });\n" > "$repo/.github/scripts/b.test.mjs"
+git -C "$repo" add .github/scripts/b.test.mjs
+printf "import test from 'node:test';\ntest('fixed', () => {});\n" > "$repo/.github/scripts/b.test.mjs"
+if commit "$repo" broken; then fail "unstaged fix must not mask a broken staged file"; fi
+git -C "$repo" add .github/scripts/b.test.mjs
+commit "$repo" fixed || fail "corrected staged file should commit"
+
+# The backend step: a stand-in dotnet (on PATH) replays the outcome named in backend/.outcome.
+fakebin="$repo/.fakebin"
+mkdir -p "$fakebin" "$repo/backend/Example.Tests" "$repo/backend/Other.Tests"
+cat > "$fakebin/dotnet" <<'SH'
+#!/bin/sh
+# dotnet must run inside backend/, where global.json pins the SDK.
+[ -f global.json ] || { echo "dotnet ran outside backend/ (global.json not applied)" >&2; exit 1; }
+outcome="$(cat .outcome)"
+case "$1" in
+  restore)
+    # A stale lock file is rewritten by a re-evaluating restore.
+    [ "$outcome" = stalelock ] && echo changed >> Example.Tests/packages.lock.json
+    exit 0 ;;
+  build) exit 0 ;;
+  test)
+    case "$outcome" in
+      # Parallel projects can print two results on one line (regression).
+      pass|stalelock) echo "Passed!  - Failed:     0, Passed:     2, Skipped:     0, Total:     2 - Example.Tests.dllPassed!  - Failed:     0, Passed:     1, Skipped:     0, Total:     1 - Other.Tests.dll" ;;
+      lowcov) echo "error : The minimum line coverage is below the specified 80"; exit 1 ;;
+      notests) echo "No test is available in Example.Tests.dll." ;;
+    esac ;;
+esac
+SH
+chmod +x "$fakebin/dotnet"
+printf '.fakebin/\n' >> "$repo/.gitignore"
+with_dotnet() { PATH="$fakebin:$PATH" commit "$@"; }
+
+echo lowcov > "$repo/backend/.outcome"
+touch "$repo/backend/Example.Tests/placeholder" "$repo/backend/Other.Tests/placeholder" "$repo/backend/global.json" "$repo/backend/Game.sln"
+echo '{}' > "$repo/backend/Example.Tests/packages.lock.json"
+git -C "$repo" add .gitignore backend
+if with_dotnet "$repo" low-coverage; then fail "backend coverage below 80% must fail"; fi
+echo notests > "$repo/backend/.outcome"
+git -C "$repo" add backend
+if with_dotnet "$repo" no-tests; then fail "a backend test project with zero tests must fail"; fi
+echo stalelock > "$repo/backend/.outcome"
+git -C "$repo" add backend
+if with_dotnet "$repo" stale-lock; then fail "a lock file that restore rewrites must fail"; fi
+echo pass > "$repo/backend/.outcome"
+git -C "$repo" add backend
+touch "$repo/backend/Second.slnx"
+git -C "$repo" add backend
+if with_dotnet "$repo" two-solutions; then fail "a backend without exactly one solution file must fail"; fi
+git -C "$repo" rm -q --cached backend/Second.slnx && rm "$repo/backend/Second.slnx"
+with_dotnet "$repo" backend-green || fail "a passing backend should commit"
+
+# The frontend step: stand-in npm and npx replay the outcome named in frontend/.outcome.
+mkdir -p "$repo/frontend"
+cat > "$fakebin/npm" <<'SH'
+#!/bin/sh
+outcome="$(cat frontend/.outcome)"
+case "$*" in
+  *"run build"*) [ "$outcome" = nobuild ] && exit 1 ;;
+esac
+exit 0
+SH
+cat > "$fakebin/npx" <<'SH'
+#!/bin/sh
+[ "$(cat .outcome)" = failing ] && { echo "1 failed"; exit 1; }
+echo "Test Files  1 passed (1)"
+SH
+chmod +x "$fakebin/npm" "$fakebin/npx"
+
+echo failing > "$repo/frontend/.outcome"
+git -C "$repo" add .gitignore frontend
+if with_dotnet "$repo" frontend-failing; then fail "failing frontend tests must fail"; fi
+echo nobuild > "$repo/frontend/.outcome"
+git -C "$repo" add frontend
+if with_dotnet "$repo" frontend-no-build; then fail "a failing frontend build must fail"; fi
+echo pass > "$repo/frontend/.outcome"
+git -C "$repo" add frontend
+with_dotnet "$repo" frontend-green || fail "a passing frontend should commit"
+
+# The versioned hook is active in a linked worktree.
+git -C "$repo" worktree add -q .worktrees/linked -b feature/linked
+linked="$repo/.worktrees/linked"
+[[ "$(git -C "$linked" config core.hooksPath)" == ".githooks" ]] || fail "hooksPath must apply in linked worktrees"
+printf "import test from 'node:test';\ntest('broken', () => { throw new Error('x'); });\n" > "$linked/.github/scripts/c.test.mjs"
+git -C "$linked" add .github/scripts/c.test.mjs
+if commit "$linked" broken-in-worktree; then fail "hook must block a broken commit in a linked worktree"; fi
+
+rm -rf "$repo"
+echo "git hook tests passed."

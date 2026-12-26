@@ -1,0 +1,14 @@
+{
+  "name": "game-1",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A browser mystery game whose cases, story and rules are written by AI agents as you play.",
+  "type": "module",
+  "scripts": {
+    "test": "sh scripts/test.sh",
+    "security": "sh scripts/security.sh"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}

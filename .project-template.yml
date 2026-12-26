@@ -1,0 +1,16 @@
+template:
+  name: project-template
+  version: 0.1.0
+project:
+  name: "game-1"
+  repo: "game-1"
+  github_owner: "tinyrobotcompany"
+  github_owner_id: ""
+  github_repo_id: ""
+  github_ref: "refs/heads/main"
+  github_project_number: ""
+  env_prefix: "GAME_1"
+  azure_location: "francecentral"
+profile: "repo-only"
+modules:
+  []
