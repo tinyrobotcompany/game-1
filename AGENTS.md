@@ -35,7 +35,7 @@ Do not change these without a new ADR approved by Simon:
 | `.github/workflows/`, `.github/scripts/` | CI, security audit, Codex Review, releases, the ruleset, and their tests |
 | `.changeset/` | Release notes, one per releasable PR |
 
-**Future, not yet created:** `backend/` (gate g1) and `frontend/` (gate g1). As soon as each folder exists, `scripts/test.sh` runs its tests. For the backend, `backend/` needs exactly one solution file, a `global.json` and `packages.lock.json` files. Every `*.Tests` project must also reference the `coverlet.msbuild` package, pinned and locked. `dotnet new xunit` adds only `coverlet.collector`, and without `coverlet.msbuild` the 80% threshold is silently ignored. Check that the coverage table appears in the test output. Known gap: `scripts/test.sh` does not yet fail when it is missing; that fix belongs in its own PR. For the frontend, `create-next-app` alone is not enough: the PR that creates `frontend/` must also add Vitest as the official Next.js Vitest guide describes, with an 80% line threshold in `vitest.config.mts`. Without that threshold, the gate is missing. When you add `backend/`, also add C# to CodeQL in `.github/workflows/security-audit.yaml` and a `nuget` entry to `.github/dependabot.yml`. When you add `frontend/`, add an `npm` entry to Dependabot.
+**Future, not yet created:** `backend/` (gate g1) and `frontend/` (gate g1). As soon as each folder exists, `scripts/test.sh` runs its tests. For the backend, every project (Domain, Application, Infrastructure, Api and each `*.Tests` project) sits directly under `backend/`, for example `backend/Game.Domain` and `backend/Game.Domain.Tests`. `scripts/test.sh` looks for them only there, so do not use `src/` or `tests/` subfolders. `backend/` also needs exactly one solution file, a `global.json` and `packages.lock.json` files. Every `*.Tests` project must also reference the `coverlet.msbuild` package, pinned and locked. `dotnet new xunit` adds only `coverlet.collector`, and without `coverlet.msbuild` the 80% threshold is silently ignored. Check that the coverage table appears in the test output. Known gap: `scripts/test.sh` does not yet fail when it is missing; that fix belongs in its own PR. For the frontend, `create-next-app` alone is not enough: the PR that creates `frontend/` must also add Vitest as the official Next.js Vitest guide describes, with an 80% line threshold in `vitest.config.mts`. Without that threshold, the gate is missing. When you add `backend/`, also add C# to CodeQL in `.github/workflows/security-audit.yaml` and a `nuget` entry to `.github/dependabot.yml`. When you add `frontend/`, add an `npm` entry to Dependabot.
 
 ## Commands
 
@@ -51,15 +51,13 @@ The pre-commit hook runs `sh scripts/test.sh --staged` on every commit and valid
 
 ## How to work
 
-- **Branches and worktrees:** follow `branch-discipline`. Sync `main`, then create one branch per issue and a worktree under `.worktrees/`. Branch names: `<feature|feat|fix|chore|docs|refactor|test|ci>/<short-description>`.
-- **PR titles:** Conventional Commits, for example `feat(backend): add run store`.
-- **Tests first:** Red → Green → Refactor. State the behaviours, cite the PRD IDs, and run each test red before writing code. Record the red and green runs in the PR's Instruction check.
-- **Coverage:** unit line coverage is at least 80% for the backend and for the frontend. The Domain layer's fixed rules are tested exhaustively. Never lower a gate or exclude files from it.
-- **AI in tests:** unit tests use fake model clients and recorded responses only, with no live keys or network (PRD NFR-06). Live-model evals run only when Simon starts them.
-- **Changesets:** one `.changeset/<lowercase-ascii-name>.md` for every releasable PR. Docs-only PRs are exempt. Use lowercase ASCII names only (see the README's known gaps).
-- **Never** use `--no-verify`, weaken a hook, test, check or ruleset, force-push, merge, or start a workflow by hand.
-- **Before every push:** run the local review of the whole branch against `main`, fix significant findings test-first, then push once. Keep each PR diff well under 120,000 characters, and split the work when it would not be.
-- **Approval:** only Simon merges.
+Follow Simon's global standard in `~/.codex/AGENTS.md` (imported by `~/.claude/CLAUDE.md`) for branches, PR titles, tests first, coverage floors, changesets, reviews, pushes and approvals. Do not copy its rules here. In this repository only:
+
+- Worktrees go under `.worktrees/`, which is ignored.
+- Name changeset files with lowercase ASCII letters, digits and dashes only (see the README's known gaps).
+- AI in tests: unit tests use fake model clients and recorded responses only, with no live keys or network (PRD NFR-06). Live-model evals run only when Simon starts them.
+- The Domain layer's fixed rules (culprit, turn limit, single accusation, reveal) are tested exhaustively (ADR-0006).
+- Cite PRD requirement IDs in issues, tests and PR descriptions.
 
 ## Proof-of-concept exceptions (Simon, 2026-12-26)
 
